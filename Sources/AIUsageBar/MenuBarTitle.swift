@@ -2,14 +2,14 @@ import AppKit
 import UsageCore
 
 /// Simple one-color marks that echo each provider's logo at menu bar size:
-/// a three-loop knot for Codex, a ray burst for Claude, a cube for Cursor.
+/// a three-loop knot for Codex, a ray burst for Claude, a terminal prompt for Grok Build.
 /// They are drawn here and stay plain shapes, not copies of the logos.
 enum ProviderGlyph {
     static func lineWidth(_ provider: AiProviderId, _ side: CGFloat) -> CGFloat {
         switch provider {
         case .codex: return max(1.1, side / 12)
         case .claude: return max(1.4, side / 8.5)
-        case .cursor: return max(1.2, side / 10.5)
+        case .grokBuild: return max(1.2, side / 10.5)
         }
     }
 
@@ -46,22 +46,24 @@ enum ProviderGlyph {
                 path.move(to: point(degrees, radius * 0.22))
                 path.addLine(to: point(degrees, radius * length))
             }
-        case .cursor:
-            // A pointy-top hexagon with the three inner edges of a cube.
-            let corners = (0..<6).map { point(CGFloat($0) * 60 + 90, radius) }
-            path.addLines(between: corners)
-            path.closeSubpath()
-            for degrees in [-90, 30, 150] as [CGFloat] {
-                path.move(to: center)
-                path.addLine(to: point(degrees, radius))
+        case .grokBuild:
+            // A rounded screen holding a ">_" prompt.
+            path.addRoundedRect(in: box, cornerWidth: radius * 0.38, cornerHeight: radius * 0.38)
+            func offset(_ dx: CGFloat, _ dy: CGFloat) -> CGPoint {
+                CGPoint(x: center.x + dx * radius, y: center.y + up * dy * radius)
             }
+            path.move(to: offset(-0.48, 0.34))
+            path.addLine(to: offset(-0.1, 0))
+            path.addLine(to: offset(-0.48, -0.34))
+            path.move(to: offset(0.08, -0.34))
+            path.addLine(to: offset(0.5, -0.34))
         }
         return path
     }
 }
 
 /// Draws the T2 title: per provider a glyph, the first limit large and the
-/// second as a small raised index, for example "⬡64⁸¹ ✳35⁸⁸ △4".
+/// second as a small raised index, for example "⬡64⁸¹ ✳35⁸⁸ ›_4".
 enum MenuBarTitle {
     private static let height: CGFloat = 18
     private static let glyphSide: CGFloat = 15
