@@ -30,8 +30,8 @@ private let claudeMax = AiUsageProviderSnapshot(
     metrics: [percentMetric(.fiveHour, left: 35, resetIn: 6_300),
               percentMetric(.week, left: 88, resetIn: 511_200)],
     sampledAt: 9_820)
-private let cursorEnterprise = AiUsageProviderSnapshot(
-    provider: .cursor, plan: .enterprise,
+private let grokBuildEnterprise = AiUsageProviderSnapshot(
+    provider: .grokBuild, plan: .enterprise,
     metrics: [AiUsageMetric(kind: .money, unit: .cents, used: 245_542, limit: 255_000,
                             remaining: 9_458, remainingPercent: 4, resetAt: 298_000,
                             resetRemainingSeconds: 288_000)],
@@ -99,12 +99,12 @@ func cardChecks() {
     expect(claude.plan == "Max" && claude.stale && claude.updatedText == "stale · 3 min ago",
            "stale card says so")
 
-    let cursorLeft = UsagePresentation.card(cursorEnterprise, mode: .left, now: now)
-    expect(cursorLeft.rows.first?.label == "Budget" &&
-           cursorLeft.rows.first?.valueText == "4% left !" &&
-           cursorLeft.details == ["$94.58 of $2,550.00 left"], "Cursor budget left")
-    let cursorUsed = UsagePresentation.card(cursorEnterprise, mode: .used, now: now)
-    expect(cursorUsed.details == ["$2,455.42 of $2,550.00 used"], "Cursor budget used")
+    let grokBuildLeft = UsagePresentation.card(grokBuildEnterprise, mode: .left, now: now)
+    expect(grokBuildLeft.rows.first?.label == "Budget" &&
+           grokBuildLeft.rows.first?.valueText == "4% left !" &&
+           grokBuildLeft.details == ["$94.58 of $2,550.00 left"], "Grok Build budget left")
+    let grokBuildUsed = UsagePresentation.card(grokBuildEnterprise, mode: .used, now: now)
+    expect(grokBuildUsed.details == ["$2,455.42 of $2,550.00 used"], "Grok Build budget used")
 
     let business = UsagePresentation.card(codexBusiness, mode: .used, now: now)
     expect(business.plan == "Business" && business.updatedText == "" &&
@@ -128,12 +128,12 @@ func menuContentChecks() {
     expect(UsagePresentation.menuContent(AiUsageSnapshot(state: .ready), settings: settings,
                                      now: now) == .empty, "nothing signed in")
     let snapshot = AiUsageSnapshot(state: .ready,
-                                   providers: [codexPlus, cursorEnterprise, claudeMax])
+                                   providers: [codexPlus, grokBuildEnterprise, claudeMax])
     guard case .cards(let cards, let waiting, let access, _, _) =
         UsagePresentation.menuContent(snapshot, settings: settings, now: now) else {
         return expect(false, "cards for signed-in providers")
     }
-    expect(cards.map(\.provider) == [.codex, .claude, .cursor] && waiting.isEmpty &&
+    expect(cards.map(\.provider) == [.codex, .claude, .grokBuild] && waiting.isEmpty &&
            access.isEmpty, "cards follow the configured order")
     let prompt = AiUsageSnapshot(state: .discovering, providers: [], waiting: [.claude])
     expect(UsagePresentation.menuContent(prompt, settings: settings, now: now) ==
@@ -165,6 +165,8 @@ func menuContentChecks() {
            .cards([], waiting: [], accessNeeded: [], unreadable: [], signedOut: [.claude]),
            "a signed-out provider alone is not an empty menu")
     expect(UsageFormat.signInCommand(.claude) == "claude auth login", "Claude sign-in command")
+    expect(UsageFormat.signInCommand(.grokBuild) == "cursor-agent login" &&
+           UsageFormat.providerName(.grokBuild) == "Grok Build", "Grok Build name and sign-in")
     let staleDeclined = AiUsageSnapshot(state: .ready, providers: [claudeMax],
                                         accessNeeded: [.claude])
     guard case .cards(let kept, _, let offered, _, _) =
@@ -178,7 +180,7 @@ func menuContentChecks() {
 func menuBarChecks() {
     var settings = UsageSettings()
     let snapshot = AiUsageSnapshot(state: .ready,
-                                   providers: [codexPlus, cursorEnterprise, claudeMax])
+                                   providers: [codexPlus, grokBuildEnterprise, claudeMax])
     let segments = UsagePresentation.menuBar(snapshot, settings: settings)
     expect(segments.map(\.primary) == ["64", "35", "4"] &&
            segments.map(\.secondary) == ["81", "88", nil], "5-hour large, week as an index")
@@ -187,10 +189,10 @@ func menuBarChecks() {
            segments.map(\.stale) == [false, true, false], "each number keeps its own tone")
     expect(segments.map(\.accessibilityText) ==
            ["Codex 5-hour 64% left, week 81% left", "Claude 5-hour 35% left, week 88% left",
-            "Cursor budget 4% left"], "spoken segment")
+            "Grok Build budget 4% left"], "spoken segment")
     settings.displayMode = .used
-    settings.hiddenInMenuBar = [.cursor]
-    settings.providerOrder = [.claude, .cursor, .codex]
+    settings.hiddenInMenuBar = [.grokBuild]
+    settings.providerOrder = [.claude, .grokBuild, .codex]
     let used = UsagePresentation.menuBar(snapshot, settings: settings)
     expect(used.map(\.provider) == [.claude, .codex] && used.map(\.primary) == ["65", "36"] &&
            used.map(\.secondary) == ["12", "19"], "used mode, hidden provider and order")
@@ -199,23 +201,28 @@ func menuBarChecks() {
 
 func settingsChecks() {
     let defaults = UsageSettings()
-    expect(defaults.displayMode == .left && defaults.providerOrder == [.codex, .claude, .cursor] &&
+    expect(defaults.displayMode == .left && defaults.providerOrder == [.codex, .claude, .grokBuild] &&
            defaults.hiddenInMenuBar.isEmpty && defaults.notificationsEnabled, "defaults")
     var changed = defaults
     changed.displayMode = .used
     changed.hiddenInMenuBar = [.codex]
     changed.notificationsEnabled = false
     changed.move(fromOffsets: IndexSet(integer: 2), toOffset: 0)
-    expect(changed.providerOrder == [.cursor, .codex, .claude], "move to the top")
+    expect(changed.providerOrder == [.grokBuild, .codex, .claude], "move to the top")
     changed.move(fromOffsets: IndexSet(integer: 0), toOffset: 3)
-    expect(changed.providerOrder == [.codex, .claude, .cursor], "move to the bottom")
+    expect(changed.providerOrder == [.codex, .claude, .grokBuild], "move to the bottom")
     expect(UsageSettings.decoded(changed.encoded()) == changed, "settings round trip")
     expect(UsageSettings.decoded(nil) == defaults &&
            UsageSettings.decoded(Data("garbage".utf8)) == defaults, "unreadable settings reset")
     let partial = Data(#"{"displayMode":"used","providerOrder":[3,3]}"#.utf8)
     let decoded = UsageSettings.decoded(partial)
-    expect(decoded.displayMode == .used && decoded.providerOrder == [.claude, .codex, .cursor] &&
+    expect(decoded.displayMode == .used && decoded.providerOrder == [.claude, .codex, .grokBuild] &&
            decoded.notificationsEnabled, "partial settings keep defaults and every provider")
+    // Provider ids are stored as numbers; Grok Build (formerly Cursor) must stay 2.
+    let stored = UsageSettings.decoded(
+        Data(#"{"providerOrder":[2,1,3],"hiddenInMenuBar":[2]}"#.utf8))
+    expect(stored.providerOrder == [.grokBuild, .codex, .claude] &&
+           stored.hiddenInMenuBar == [.grokBuild], "stored Grok Build id 2 still decodes")
 }
 
 func alertChecks() {

@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-/// Claude Code and Cursor store credentials in the file-based login Keychain.
+/// Grok Build (Cursor Agent) stores its credentials in the file-based login Keychain.
 /// Its ACL prompts need the legacy interaction switch, not just an LAContext.
 final class LegacyKeychainRead {
     static let shared = LegacyKeychainRead()
@@ -27,7 +27,7 @@ final class LegacyKeychainRead {
     func copyMatching(_ query: CFDictionary, allowInteraction: Bool,
                       result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
         // The legacy switch is process-wide. Interactive reads may run together
-        // (an open Claude prompt must not hold up Cursor), but a silent read
+        // (an open prompt must not hold up another interactive read), but a silent read
         // owns the switch exclusively until the previous state is restored.
         condition.lock()
         while silentReadActive || (!allowInteraction && interactiveReads > 0) {

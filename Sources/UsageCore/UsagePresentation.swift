@@ -66,25 +66,18 @@ public enum UsageFormat {
     public static func providerName(_ provider: AiProviderId) -> String {
         switch provider {
         case .codex: return "Codex"
-        case .cursor: return "Cursor"
+        case .grokBuild: return "Grok Build"
         case .claude: return "Claude"
         }
     }
 
-    /// The Terminal command that signs the provider's CLI back in.
+    /// The Terminal command that signs the provider's CLI back in. Grok Build
+    /// is still signed in through the Cursor Agent CLI.
     public static func signInCommand(_ provider: AiProviderId) -> String {
         switch provider {
         case .codex: return "codex login"
-        case .cursor: return "cursor-agent login"
+        case .grokBuild: return "cursor-agent login"
         case .claude: return "claude auth login"
-        }
-    }
-
-    public static func abbreviation(_ provider: AiProviderId) -> String {
-        switch provider {
-        case .codex: return "Cx"
-        case .cursor: return "Cu"
-        case .claude: return "Cl"
         }
     }
 

@@ -2,18 +2,18 @@ import UsageCore
 import Foundation
 import Security
 
-enum CursorCredentialResult {
+enum GrokBuildCredentialResult {
     case value(String)
     case absent
     case failed
 }
 
-protocol CursorCredentialReading {
-    func read() -> CursorCredentialResult
+protocol GrokBuildCredentialReading {
+    func read() -> GrokBuildCredentialResult
 }
 
-final class KeychainCursorCredentials: CursorCredentialReading {
-    func read() -> CursorCredentialResult {
+final class KeychainGrokBuildCredentials: GrokBuildCredentialReading {
+    func read() -> GrokBuildCredentialResult {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "cursor-access-token",
@@ -34,25 +34,28 @@ final class KeychainCursorCredentials: CursorCredentialReading {
     }
 }
 
-final class CursorUsageProvider: AiUsageProviderRefreshing {
-    private let credentials: CursorCredentialReading
+/// Grok Build's usage. Its credentials, endpoint and cookie keep Cursor's
+/// names (`cursor-access-token`, `cursor.com`, `WorkosCursorSessionToken`):
+/// they are what the installed CLI and service still use.
+final class GrokBuildUsageProvider: AiUsageProviderRefreshing {
+    private let credentials: GrokBuildCredentialReading
     private let http: AiUsageHTTPTransport
     private let readTimeout: TimeInterval
     // macOS may block the Keychain read on its access prompt. The collector
     // calls refresh on its shared queue, so the read runs here and a refresh
     // stops waiting after readTimeout.
-    private let readQueue = DispatchQueue(label: "org.aiusagebar.app.cursor-keychain")
+    private let readQueue = DispatchQueue(label: "org.aiusagebar.app.grokbuild-keychain")
     private let lock = NSLock()
     private var reading = false
     /// A read answered after its refresh stopped waiting; the next refresh
     /// uses it instead of asking the Keychain (and the user) again.
-    private var lateResult: CursorCredentialResult?
+    private var lateResult: GrokBuildCredentialResult?
 
     convenience init() {
-        self.init(credentials: KeychainCursorCredentials(), http: URLSessionAiUsageHTTP())
+        self.init(credentials: KeychainGrokBuildCredentials(), http: URLSessionAiUsageHTTP())
     }
 
-    init(credentials: CursorCredentialReading, http: AiUsageHTTPTransport,
+    init(credentials: GrokBuildCredentialReading, http: AiUsageHTTPTransport,
          readTimeout: TimeInterval = 5) {
         self.credentials = credentials
         self.http = http
@@ -86,7 +89,7 @@ final class CursorUsageProvider: AiUsageProviderRefreshing {
         }
     }
 
-    private func complete(_ result: CursorCredentialResult, _ finish: RefreshCompletion) {
+    private func complete(_ result: GrokBuildCredentialResult, _ finish: RefreshCompletion) {
         switch result {
         case .value(let token): request(token, finish)
         case .absent: finish(.absent)
@@ -107,7 +110,7 @@ final class CursorUsageProvider: AiUsageProviderRefreshing {
                   let data, data.count <= 128 * 1024,
                   let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             else { done(.failed); return }
-            done(AiUsageNormalization.cursor(object).map { .sample($0) } ?? .failed)
+            done(AiUsageNormalization.grokBuild(object).map { .sample($0) } ?? .failed)
         }
     }
 
