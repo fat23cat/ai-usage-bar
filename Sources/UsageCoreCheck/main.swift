@@ -187,6 +187,16 @@ func menuBarChecks() {
     expect(segments.map(\.primaryTone) == [.plenty, .moderate, .critical] &&
            segments.map(\.secondaryTone) == [.plenty, .plenty, nil] &&
            segments.map(\.stale) == [false, true, false], "each number keeps its own tone")
+    expect(segments[0].primaryColor == .label && segments[0].secondaryColor == .label,
+           "fresh 5-hour and weekly values use the same label color")
+    expect(segments[1].primaryColor == .dimmed && segments[1].secondaryColor == .dimmed,
+           "stale values dim together")
+    var warning = segments[0]
+    warning.secondaryTone = .low
+    expect(warning.primaryColor == .label && warning.secondaryColor == .warning,
+           "a low weekly limit warns independently")
+    expect(segments[2].primaryColor == .warning && segments[2].secondaryColor == nil,
+           "a critical single limit keeps its warning")
     expect(segments.map(\.accessibilityText) ==
            ["Codex 5-hour 64% left, week 81% left", "Claude 5-hour 35% left, week 88% left",
             "Grok Build budget 4% left"], "spoken segment")

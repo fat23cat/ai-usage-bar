@@ -12,7 +12,9 @@ sources, with nothing to configure.
 Codex and Claude are marked with the monochrome menu bar icon of their own
 app, read at run time from the installed ChatGPT/Codex or Claude app; the
 repository ships no provider artwork. Without the app, and always for Grok
-Build (no app icon to read yet), a plain drawn mark is used. A number turns red below 20% left; a stale provider is dimmed.
+Build (no app icon to read yet), a plain drawn mark is used. The 5-hour and
+weekly values use the same text color. Each turns red independently below
+20% left. Stale readings are dimmed unless they are red.
 
 Click the title to open a standard macOS menu, like Cardputer Companion's:
 a block per provider with each limit as a bar, the time to its reset, Codex

@@ -60,6 +60,20 @@ public struct UsageMenuBarSegment: Equatable {
     public var secondaryTone: UsageTone?
     public var stale: Bool
     public var accessibilityText: String
+
+    public enum Color: Equatable {
+        case label, dimmed, warning
+    }
+
+    public var primaryColor: Color { color(primaryTone) }
+    public var secondaryColor: Color? { secondaryTone.map(color) }
+
+    private func color(_ tone: UsageTone) -> Color {
+        switch tone {
+        case .low, .critical: return .warning
+        case .plenty, .moderate: return stale ? .dimmed : .label
+        }
+    }
 }
 
 public enum UsageFormat {
