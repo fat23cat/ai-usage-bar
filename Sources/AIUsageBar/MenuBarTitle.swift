@@ -70,10 +70,11 @@ enum MenuBarTitle {
     private static let primaryFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
     private static let secondaryFont = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .semibold)
 
-    private static func color(_ tone: UsageTone?, stale: Bool, secondary: Bool) -> NSColor {
-        switch tone {
-        case .low?, .critical?: return .systemRed
-        default: return stale || secondary ? .secondaryLabelColor : .labelColor
+    private static func color(_ role: UsageMenuBarSegment.Color) -> NSColor {
+        switch role {
+        case .label: return .labelColor
+        case .dimmed: return .secondaryLabelColor
+        case .warning: return .systemRed
         }
     }
 
@@ -81,13 +82,12 @@ enum MenuBarTitle {
         -> (NSAttributedString, NSAttributedString?) {
         let primary = NSAttributedString(string: segment.primary, attributes: [
             .font: primaryFont,
-            .foregroundColor: color(segment.primaryTone, stale: segment.stale, secondary: false),
+            .foregroundColor: color(segment.primaryColor),
         ])
         let secondary = segment.secondary.map {
             NSAttributedString(string: $0, attributes: [
                 .font: secondaryFont,
-                .foregroundColor: color(segment.secondaryTone, stale: segment.stale,
-                                        secondary: true),
+                .foregroundColor: color(segment.secondaryColor ?? .label),
             ])
         }
         return (primary, secondary)
