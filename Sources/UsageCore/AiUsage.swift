@@ -6,7 +6,7 @@ public extension AiUsageState {
         pending == 0 || hasUsableProvider ? .ready : .discovering
     }
 }
-public enum AiProviderId: UInt8, CaseIterable, Codable { case codex = 1, cursor = 2, claude = 3 }
+public enum AiProviderId: UInt8, CaseIterable, Codable { case codex = 1, grokBuild = 2, claude = 3 }
 public enum AiPlan: UInt8 {
     case unknown = 0, plus = 1, business = 2, enterprise = 3, pro = 4, max = 5
 }

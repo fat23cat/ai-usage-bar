@@ -1,6 +1,6 @@
 # AI Usage Bar — Agent Instructions
 
-macOS menu bar app showing Codex, Claude and Cursor subscription limits.
+macOS menu bar app showing Codex, Claude and Grok Build subscription limits.
 `README.md` describes features, providers, build and releases.
 
 * Dependency direction: `AIUsageBar` (UI) → `UsageProviders` → `UsageCore`.

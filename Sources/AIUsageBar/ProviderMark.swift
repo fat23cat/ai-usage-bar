@@ -8,7 +8,8 @@ enum ProviderMark {
     private static let sources: [AiProviderId: (bundleIds: [String], names: [String])] = [
         .codex: (["com.openai.codex", "com.openai.chat"], ["chatgptTemplate"]),
         .claude: (["com.anthropic.claudefordesktop"], ["TrayIconTemplate"]),
-        .cursor: (["com.todesktop.230313mzl4w4u92"], ["TrayIconTemplate", "trayIconTemplate"]),
+        // Grok Build has no app icon of its own to read yet (Cursor's app is
+        // not it): `ProviderGlyph` draws its mark. Add its bundle id here.
     ]
     private static var cache: [AiProviderId: NSImage] = [:]
     private static var missing: Set<AiProviderId> = []

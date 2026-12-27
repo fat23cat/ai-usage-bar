@@ -117,7 +117,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         case .empty:
             views = [AnyView(MenuNoticeView(
                 title: "No AI providers found",
-                detail: "Sign in to Codex, Cursor, or Claude Code on this Mac."))]
+                detail: "Sign in to Codex, Claude Code, or Grok Build (cursor-agent login) on this Mac."))]
         case .cards(let cards, let waiting, let access, let unreadable, let signedOut):
             accessNeeded = access
             views = cards.map { AnyView(ProviderCardView(card: $0)) } + waiting.map {
@@ -166,7 +166,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         switch provider {
         case .codex: return "Codex"
         case .claude: return "Claude Code"
-        case .cursor: return "Cursor Agent"
+        case .grokBuild: return "Grok Build (Cursor Agent)"
         }
     }
 

@@ -37,11 +37,11 @@ public final class AiUsageCollector: AiUsageCollecting {
     public var onChange: (() -> Void)?
 
     public convenience init() {
-        self.init(codex: CodexUsageProvider(), cursor: CursorUsageProvider(),
+        self.init(codex: CodexUsageProvider(), grokBuild: GrokBuildUsageProvider(),
                   claude: ClaudeUsageProvider())
     }
 
-    init(codex: AiUsageProviderRefreshing, cursor: AiUsageProviderRefreshing,
+    init(codex: AiUsageProviderRefreshing, grokBuild: AiUsageProviderRefreshing,
          claude: AiUsageProviderRefreshing = AbsentUsageProvider(),
          now: @escaping () -> Date = Date.init,
          scheduleRetry: @escaping (TimeInterval, @escaping () -> Void) -> Void = { delay, work in
@@ -56,7 +56,7 @@ public final class AiUsageCollector: AiUsageCollecting {
              timer.resume()
              return { timer.cancel() }
          }) {
-        providers = [(.codex, codex), (.cursor, cursor), (.claude, claude)]
+        providers = [(.codex, codex), (.grokBuild, grokBuild), (.claude, claude)]
         self.now = now
         self.scheduleRetry = scheduleRetry
         self.schedulePeriodic = schedulePeriodic

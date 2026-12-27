@@ -16,10 +16,10 @@ func providerPackageBoundary() {
     expect(AiUsageCollector().snapshot() != nil)
 }
 
-private final class FakeCursorCredentials: CursorCredentialReading {
-    var result: CursorCredentialResult
-    init(_ result: CursorCredentialResult) { self.result = result }
-    func read() -> CursorCredentialResult { result }
+private final class FakeGrokBuildCredentials: GrokBuildCredentialReading {
+    var result: GrokBuildCredentialResult
+    init(_ result: GrokBuildCredentialResult) { self.result = result }
+    func read() -> GrokBuildCredentialResult { result }
 }
 
 private final class FakeHTTP: AiUsageHTTPTransport {
@@ -59,10 +59,10 @@ private func fakeJWT(sub: String?) -> String {
     return "HEADER.\(encoded).SIGNATURE"
 }
 
-func cursorBuildsVerifiedEnterpriseCookie() {
+func grokBuildBuildsVerifiedEnterpriseCookie() {
     let token = fakeJWT(sub: "auth0|user_123")
     let http = FakeHTTP()
-    let provider = CursorUsageProvider(credentials: FakeCursorCredentials(.value(token)), http: http)
+    let provider = GrokBuildUsageProvider(credentials: FakeGrokBuildCredentials(.value(token)), http: http)
     let result = RefreshResult()
     provider.refresh { result.set($0) }
     expect(waitUntil { http.requests.count == 1 })
@@ -79,10 +79,10 @@ func cursorBuildsVerifiedEnterpriseCookie() {
     expect(result.sample?.metrics.first?.limit == 255000)
 }
 
-func cursorOmitsAbsentCredentialAndRejectsMalformedJWT() {
+func grokBuildOmitsAbsentCredentialAndRejectsMalformedJWT() {
     let http = FakeHTTP()
-    let credentials = FakeCursorCredentials(.absent)
-    let provider = CursorUsageProvider(credentials: credentials, http: http)
+    let credentials = FakeGrokBuildCredentials(.absent)
+    let provider = GrokBuildUsageProvider(credentials: credentials, http: http)
     let absent = RefreshResult()
     provider.refresh { absent.set($0) }
     expect(waitUntil { absent.done })
@@ -390,15 +390,15 @@ func codexRestrictionKeepsHistoryWithoutFailureRetry() {
         isExecutable: { $0 == "/fake/codex" }, loginShellPath: { nil })
     let factory = FakeCodexFactory()
     let codex = CodexUsageProvider(locator: locator, transportFactory: { factory.make() })
-    let cursor = FakeUsageProvider()
+    let grokBuild = FakeUsageProvider()
     let scheduler = FakeRetryScheduler()
-    let collector = AiUsageCollector(codex: codex, cursor: cursor,
+    let collector = AiUsageCollector(codex: codex, grokBuild: grokBuild,
                                      scheduleRetry: scheduler.schedule)
     defer { collector.stop() }
     collector.start()
-    expect(waitUntil { factory.at(0)?.latest("initialize") != nil && cursor.pending == 1 })
+    expect(waitUntil { factory.at(0)?.latest("initialize") != nil && grokBuild.pending == 1 })
     guard let transport = factory.at(0) else { return }
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     transport.emit(["id": 1, "result": [:]])
     expect(waitUntil { transport.latest("account/read") != nil })
     transport.emit(["id": 2, "result": ["account": ["planType": "plus"]]])
@@ -414,13 +414,13 @@ func codexRestrictionKeepsHistoryWithoutFailureRetry() {
     func refreshLimits(_ result: [String: Any]) {
         let previous = transport.latest("account/rateLimits/read")?["id"] as? Int
         collector.refresh()
-        expect(waitUntil { cursor.pending == 1 &&
+        expect(waitUntil { grokBuild.pending == 1 &&
             transport.latest("account/rateLimits/read")?["id"] as? Int != previous })
-        guard cursor.pending == 1,
+        guard grokBuild.pending == 1,
               let next = transport.latest("account/rateLimits/read")?["id"] as? Int else {
             expect(false); return
         }
-        cursor.complete(nil, absent: true)
+        grokBuild.complete(nil, absent: true)
         transport.emit(["id": next, "result": result])
     }
     refreshLimits(["ordinaryUsageAllowed": false, "rateLimitsByLimitId": ["codex": limits]])
@@ -467,99 +467,99 @@ private final class FakePeriodicScheduler {
 
 func collectorExpiresCachedFreshnessWhileRefreshIsPending() {
     let codex = FakeUsageProvider()
-    let cursor = FakeUsageProvider()
+    let grokBuild = FakeUsageProvider()
     var clockNow = Date(timeIntervalSince1970: 1000)
-    let collector = AiUsageCollector(codex: codex, cursor: cursor, now: { clockNow })
+    let collector = AiUsageCollector(codex: codex, grokBuild: grokBuild, now: { clockNow })
     let sample = AiUsageNormalization.codex(["planType": "plus",
         "primary": ["usedPercent": 37, "windowDurationMins": 300]])!
     collector.start()
-    expect(waitUntil { codex.pending == 1 && cursor.pending == 1 })
+    expect(waitUntil { codex.pending == 1 && grokBuild.pending == 1 })
     codex.complete(sample)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     expect(waitUntil { collector.snapshot()?.providers.first?.freshness == .fresh })
     collector.refresh()
-    expect(waitUntil { codex.pending == 1 && cursor.pending == 1 })
+    expect(waitUntil { codex.pending == 1 && grokBuild.pending == 1 })
     // A sample stays fresh through one missed two-minute refresh.
     clockNow = Date(timeIntervalSince1970: 1209)
     expect(collector.snapshot()?.providers.first?.freshness == .fresh)
     clockNow = Date(timeIntervalSince1970: 1211)
     expect(collector.snapshot()?.providers.first?.freshness == .stale)
     codex.complete(sample)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     expect(waitUntil { collector.snapshot()?.providers.first?.freshness == .fresh })
     collector.stop()
 }
 
 func collectorRefreshesEveryTwoMinutesOutsideMainRunLoop() {
     let codex = FakeUsageProvider()
-    let cursor = FakeUsageProvider()
+    let grokBuild = FakeUsageProvider()
     let scheduler = FakePeriodicScheduler()
-    let collector = AiUsageCollector(codex: codex, cursor: cursor,
+    let collector = AiUsageCollector(codex: codex, grokBuild: grokBuild,
                                      schedulePeriodic: scheduler.schedule)
     collector.start()
-    expect(waitUntil { codex.pending == 1 && cursor.pending == 1 })
+    expect(waitUntil { codex.pending == 1 && grokBuild.pending == 1 })
     expect(scheduler.interval == 120)
     codex.complete(nil, absent: true)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     scheduler.fire()
-    expect(waitUntil { codex.pending == 1 && cursor.pending == 1 })
+    expect(waitUntil { codex.pending == 1 && grokBuild.pending == 1 })
     codex.complete(nil, absent: true)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     collector.stop()
     scheduler.fire()
     Thread.sleep(forTimeInterval: 0.02)
-    expect(codex.pending == 0 && cursor.pending == 0)
+    expect(codex.pending == 0 && grokBuild.pending == 0)
 }
 
 func collectorCoalescesRefreshRequestedDuringAnActiveCycle() {
     let codex = FakeUsageProvider()
-    let cursor = FakeUsageProvider()
-    let collector = AiUsageCollector(codex: codex, cursor: cursor)
+    let grokBuild = FakeUsageProvider()
+    let collector = AiUsageCollector(codex: codex, grokBuild: grokBuild)
     collector.start()
-    expect(waitUntil { codex.pending == 1 && cursor.pending == 1 })
+    expect(waitUntil { codex.pending == 1 && grokBuild.pending == 1 })
     collector.refresh()
     collector.refresh()
     codex.complete(nil, absent: true)
-    cursor.complete(nil, absent: true)
-    expect(waitUntil { codex.pending == 1 && cursor.pending == 1 })
+    grokBuild.complete(nil, absent: true)
+    expect(waitUntil { codex.pending == 1 && grokBuild.pending == 1 })
     codex.complete(nil, absent: true)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     expect(waitUntil { collector.snapshot()?.state == .ready })
-    expect(codex.pending == 0 && cursor.pending == 0)
+    expect(codex.pending == 0 && grokBuild.pending == 0)
     collector.stop()
 }
 
 func collectorRetriesProviderFailuresWithBoundedBackoff() {
     let codex = FakeUsageProvider()
-    let cursor = FakeUsageProvider()
+    let grokBuild = FakeUsageProvider()
     let scheduler = FakeRetryScheduler()
-    let collector = AiUsageCollector(codex: codex, cursor: cursor,
+    let collector = AiUsageCollector(codex: codex, grokBuild: grokBuild,
                                      scheduleRetry: scheduler.schedule)
     collector.start()
-    expect(waitUntil { codex.pending == 1 && cursor.pending == 1 })
+    expect(waitUntil { codex.pending == 1 && grokBuild.pending == 1 })
     for (index, delay) in [1.0, 2, 4, 8, 16, 30, 30].enumerated() {
         codex.complete(nil)
-        cursor.complete(nil, absent: true)
+        grokBuild.complete(nil, absent: true)
         expect(waitUntil { scheduler.delays.count == index + 1 })
         expect(scheduler.delays.last == delay)
         scheduler.fireNext()
-        expect(waitUntil { codex.pending == 1 && cursor.pending == 1 })
+        expect(waitUntil { codex.pending == 1 && grokBuild.pending == 1 })
     }
     let recovered = AiUsageNormalization.codex(["planType": "plus",
         "primary": ["usedPercent": 37, "windowDurationMins": 300]])!
     codex.complete(recovered)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     expect(waitUntil { collector.snapshot()?.providers.first?.freshness == .fresh })
     collector.refresh()
-    expect(waitUntil { codex.pending == 1 && cursor.pending == 1 })
+    expect(waitUntil { codex.pending == 1 && grokBuild.pending == 1 })
     codex.complete(nil)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     expect(waitUntil { scheduler.delays.count == 8 })
     expect(scheduler.delays.last == 1)
     collector.stop()
     scheduler.fireNext()
     Thread.sleep(forTimeInterval: 0.02)
-    expect(codex.pending == 0 && cursor.pending == 0)
+    expect(codex.pending == 0 && grokBuild.pending == 0)
 }
 
 func collectorRetriesCodexProcessExitBetweenNormalRefreshes() {
@@ -567,12 +567,12 @@ func collectorRetriesCodexProcessExitBetweenNormalRefreshes() {
         isExecutable: { $0 == "/fake/codex" }, loginShellPath: { nil })
     let factory = FakeCodexFactory()
     let codex = CodexUsageProvider(locator: locator, transportFactory: { factory.make() })
-    let cursor = FakeUsageProvider()
+    let grokBuild = FakeUsageProvider()
     let scheduler = FakeRetryScheduler()
-    let collector = AiUsageCollector(codex: codex, cursor: cursor,
+    let collector = AiUsageCollector(codex: codex, grokBuild: grokBuild,
                                      scheduleRetry: scheduler.schedule)
     collector.start()
-    expect(waitUntil { factory.at(0)?.latest("initialize") != nil && cursor.pending == 1 })
+    expect(waitUntil { factory.at(0)?.latest("initialize") != nil && grokBuild.pending == 1 })
     guard let first = factory.at(0) else { collector.stop(); return }
     first.emit(["id": 1, "result": [:]])
     expect(waitUntil { first.latest("account/read") != nil })
@@ -583,7 +583,7 @@ func collectorRetriesCodexProcessExitBetweenNormalRefreshes() {
     }
     first.emit(["id": requestId, "result": ["rateLimits": ["planType": "plus",
         "primary": ["usedPercent": 37, "windowDurationMins": 300]]]])
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     expect(waitUntil { collector.snapshot()?.providers.first?.freshness == .fresh })
     first.exit()
     expect(waitUntil { scheduler.delays == [1] })
@@ -598,19 +598,19 @@ func collectorPublishesHomeAndWorkProviderSets() {
     let business = AiUsageNormalization.codex(["planType": "business",
         "individualLimit": ["limit": "20000", "used": "19765.35930800438",
                             "remainingPercent": 1, "resetsAt": 1790812800]])!
-    let cursor = AiUsageNormalization.cursor(["membershipType": "enterprise",
+    let grokBuild = AiUsageNormalization.grokBuild(["membershipType": "enterprise",
         "billingCycleEnd": "2026-10-01T00:00:00.000Z",
         "individualUsage": ["overall": ["enabled": true, "used": 9458,
                                           "limit": 255000, "remaining": 245542]]])!
     let codexFake = FakeUsageProvider()
-    let cursorFake = FakeUsageProvider()
-    let work = AiUsageCollector(codex: codexFake, cursor: cursorFake)
+    let grokBuildFake = FakeUsageProvider()
+    let work = AiUsageCollector(codex: codexFake, grokBuild: grokBuildFake)
     work.start()
-    expect(waitUntil { codexFake.pending == 1 && cursorFake.pending == 1 })
+    expect(waitUntil { codexFake.pending == 1 && grokBuildFake.pending == 1 })
     codexFake.complete(business)
-    cursorFake.complete(cursor)
+    grokBuildFake.complete(grokBuild)
     expect(waitUntil { work.snapshot()?.providers.count == 2 })
-    expect(work.snapshot()?.providers.map(\.provider) == [.codex, .cursor])
+    expect(work.snapshot()?.providers.map(\.provider) == [.codex, .grokBuild])
     expect(work.snapshot()?.providers[0].plan == .business)
     expect(work.snapshot()?.providers[1].plan == .enterprise)
     work.stop()
@@ -620,12 +620,12 @@ func collectorPublishesHomeAndWorkProviderSets() {
         "primary": ["usedPercent": 37, "windowDurationMins": 300],
         "secondary": ["usedPercent": 62, "windowDurationMins": 10080]])!
     let homeCodex = FakeUsageProvider()
-    let homeCursor = FakeUsageProvider()
-    let home = AiUsageCollector(codex: homeCodex, cursor: homeCursor)
+    let homeGrokBuild = FakeUsageProvider()
+    let home = AiUsageCollector(codex: homeCodex, grokBuild: homeGrokBuild)
     home.start()
-    expect(waitUntil { homeCodex.pending == 1 && homeCursor.pending == 1 })
+    expect(waitUntil { homeCodex.pending == 1 && homeGrokBuild.pending == 1 })
     homeCodex.complete(plus)
-    homeCursor.complete(nil, absent: true)
+    homeGrokBuild.complete(nil, absent: true)
     expect(waitUntil { home.snapshot()?.state == .ready &&
         home.snapshot()?.providers.count == 1 })
     expect(home.snapshot()?.providers[0].provider == .codex)
@@ -633,7 +633,7 @@ func collectorPublishesHomeAndWorkProviderSets() {
     home.stop()
 }
 
-func cursorUnauthorizedRefreshKeepsPreviousSampleStale() {
+func grokBuildUnauthorizedRefreshKeepsPreviousSampleStale() {
     let codex = FakeUsageProvider()
     let http = FakeHTTP()
     let timeLock = NSLock()
@@ -642,9 +642,9 @@ func cursorUnauthorizedRefreshKeepsPreviousSampleStale() {
         timeLock.lock(); defer { timeLock.unlock() }
         return clockNow
     }
-    let cursor = CursorUsageProvider(credentials: FakeCursorCredentials(.value(
+    let grokBuild = GrokBuildUsageProvider(credentials: FakeGrokBuildCredentials(.value(
         fakeJWT(sub: "auth0|user_123"))), http: http)
-    let collector = AiUsageCollector(codex: codex, cursor: cursor, now: clock)
+    let collector = AiUsageCollector(codex: codex, grokBuild: grokBuild, now: clock)
     collector.start()
     expect(waitUntil { codex.pending == 1 && http.requests.count == 1 })
     codex.complete(nil, absent: true)
@@ -664,7 +664,7 @@ func cursorUnauthorizedRefreshKeepsPreviousSampleStale() {
     codex.complete(nil, absent: true)
     http.respond(status: 401)
     expect(waitUntil { collector.snapshot()?.providers.first?.freshness == .stale })
-    expect(collector.snapshot()?.providers.first?.provider == .cursor)
+    expect(collector.snapshot()?.providers.first?.provider == .grokBuild)
     collector.refresh()
     expect(waitUntil { codex.pending == 1 && http.requests.count == 4 })
     codex.complete(nil, absent: true)
@@ -957,7 +957,7 @@ func legacyKeychainCoordinatesConcurrentProviderReads() {
     }, setInteraction: {
         stateLock.lock(); allowed = $0; stateLock.unlock(); return errSecSuccess
     })
-    // Cursor must not wait for Claude's first authorization dialog.
+    // Grok Build must not wait for Claude's first authorization dialog.
     for _ in 0..<2 {
         finished.enter()
         DispatchQueue.global().async {
@@ -1268,20 +1268,20 @@ func claudeAccessRequestAsksAgainAtOnce() {
 
 func collectorReportsProvidersThatNeedAccess() {
     let codex = FakeUsageProvider()
-    let cursor = FakeUsageProvider()
+    let grokBuild = FakeUsageProvider()
     let claude = FakeUsageProvider()
-    let collector = AiUsageCollector(codex: codex, cursor: cursor, claude: claude)
+    let collector = AiUsageCollector(codex: codex, grokBuild: grokBuild, claude: claude)
     collector.start()
-    expect(waitUntil { codex.pending == 1 && cursor.pending == 1 && claude.pending == 1 })
+    expect(waitUntil { codex.pending == 1 && grokBuild.pending == 1 && claude.pending == 1 })
     codex.complete(nil, absent: true)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     claude.complete(.accessNeeded)
     expect(waitUntil { collector.snapshot()?.accessNeeded == [.claude] })
     expect(collector.snapshot()?.state == .ready && collector.snapshot()?.providers.isEmpty == true)
     collector.requestAccess(.claude)
     expect(waitUntil { claude.accessRequests == 1 && claude.pending == 1 })
     codex.complete(nil, absent: true)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     claude.complete(AiUsageNormalization.claude(claudeUsage, subscriptionType: "max")!)
     expect(waitUntil { collector.snapshot()?.accessNeeded == [] &&
         collector.snapshot()?.providers.map(\.provider) == [.claude] })
@@ -1290,23 +1290,23 @@ func collectorReportsProvidersThatNeedAccess() {
 
 func collectorKeepsUnavailableSampleStaleWithoutRetry() {
     let codex = FakeUsageProvider()
-    let cursor = FakeUsageProvider()
+    let grokBuild = FakeUsageProvider()
     let claude = FakeUsageProvider()
     let scheduler = FakeRetryScheduler()
     let clock = TestClock()
-    let collector = AiUsageCollector(codex: codex, cursor: cursor, claude: claude,
+    let collector = AiUsageCollector(codex: codex, grokBuild: grokBuild, claude: claude,
                                      now: { clock.now }, scheduleRetry: scheduler.schedule)
     let sample = AiUsageNormalization.claude(claudeUsage, subscriptionType: "pro", now: clock.now)!
     collector.start()
-    expect(waitUntil { claude.pending == 1 && codex.pending == 1 && cursor.pending == 1 })
+    expect(waitUntil { claude.pending == 1 && codex.pending == 1 && grokBuild.pending == 1 })
     codex.complete(nil, absent: true)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     claude.complete(sample)
     expect(waitUntil { collector.snapshot()?.providers.first?.freshness == .fresh })
     collector.refresh()
-    expect(waitUntil { claude.pending == 1 && codex.pending == 1 && cursor.pending == 1 })
+    expect(waitUntil { claude.pending == 1 && codex.pending == 1 && grokBuild.pending == 1 })
     codex.complete(nil, absent: true)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     claude.complete(.unavailable)
     expect(waitUntil { collector.snapshot()?.providers.first?.freshness == .stale })
     expect(collector.snapshot()?.state == .ready)
@@ -1318,23 +1318,23 @@ func collectorKeepsUnavailableSampleStaleWithoutRetry() {
 
 func collectorReportsSignedOutProviderWithoutRetry() {
     let codex = FakeUsageProvider()
-    let cursor = FakeUsageProvider()
+    let grokBuild = FakeUsageProvider()
     let claude = FakeUsageProvider()
     let scheduler = FakeRetryScheduler()
     let clock = TestClock()
-    let collector = AiUsageCollector(codex: codex, cursor: cursor, claude: claude,
+    let collector = AiUsageCollector(codex: codex, grokBuild: grokBuild, claude: claude,
                                      now: { clock.now }, scheduleRetry: scheduler.schedule)
     let sample = AiUsageNormalization.claude(claudeUsage, subscriptionType: "pro", now: clock.now)!
     collector.start()
-    expect(waitUntil { claude.pending == 1 && codex.pending == 1 && cursor.pending == 1 })
+    expect(waitUntil { claude.pending == 1 && codex.pending == 1 && grokBuild.pending == 1 })
     codex.complete(nil, absent: true)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     claude.complete(sample)
     expect(waitUntil { collector.snapshot()?.providers.map(\.provider) == [.claude] })
     collector.refresh()
-    expect(waitUntil { claude.pending == 1 && codex.pending == 1 && cursor.pending == 1 })
+    expect(waitUntil { claude.pending == 1 && codex.pending == 1 && grokBuild.pending == 1 })
     codex.complete(nil, absent: true)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     claude.complete(.signedOut)
     // The old account's card goes; the menu asks to sign in instead.
     expect(waitUntil { collector.snapshot()?.signedOut == [.claude] })
@@ -1344,9 +1344,9 @@ func collectorReportsSignedOutProviderWithoutRetry() {
     Thread.sleep(forTimeInterval: 0.02)
     expect(scheduler.delays.isEmpty)
     collector.refresh()
-    expect(waitUntil { claude.pending == 1 && codex.pending == 1 && cursor.pending == 1 })
+    expect(waitUntil { claude.pending == 1 && codex.pending == 1 && grokBuild.pending == 1 })
     codex.complete(nil, absent: true)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     claude.complete(sample)
     expect(waitUntil { collector.snapshot()?.signedOut == [] &&
         collector.snapshot()?.providers.map(\.provider) == [.claude] })
@@ -1355,23 +1355,23 @@ func collectorReportsSignedOutProviderWithoutRetry() {
 
 func collectorKeepsDiscoveringWhileWaitingForUser() {
     let codex = FakeUsageProvider()
-    let cursor = FakeUsageProvider()
+    let grokBuild = FakeUsageProvider()
     let claude = FakeUsageProvider()
     let scheduler = FakeRetryScheduler()
-    let collector = AiUsageCollector(codex: codex, cursor: cursor, claude: claude,
+    let collector = AiUsageCollector(codex: codex, grokBuild: grokBuild, claude: claude,
                                      scheduleRetry: scheduler.schedule)
     collector.start()
-    expect(waitUntil { claude.pending == 1 && codex.pending == 1 && cursor.pending == 1 })
+    expect(waitUntil { claude.pending == 1 && codex.pending == 1 && grokBuild.pending == 1 })
     codex.complete(nil, absent: true)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     claude.complete(.waiting)
     expect(waitUntil { codex.pending == 0 && claude.pending == 0 })
     Thread.sleep(forTimeInterval: 0.02)
     expect(collector.snapshot()?.state == .discovering && scheduler.delays.isEmpty)
     collector.refresh()
-    expect(waitUntil { claude.pending == 1 && codex.pending == 1 && cursor.pending == 1 })
+    expect(waitUntil { claude.pending == 1 && codex.pending == 1 && grokBuild.pending == 1 })
     codex.complete(nil, absent: true)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     claude.complete(AiUsageNormalization.claude(claudeUsage, subscriptionType: "pro")!)
     expect(waitUntil { collector.snapshot()?.state == .ready &&
         collector.snapshot()?.providers.count == 1 })
@@ -1383,45 +1383,45 @@ func collectorPublishesPersonalCodexAndClaude() {
         "primary": ["usedPercent": 37, "windowDurationMins": 300],
         "secondary": ["usedPercent": 62, "windowDurationMins": 10080]])!
     let claude = AiUsageNormalization.claude(claudeUsage, subscriptionType: "pro")!
-    let cursor = AiUsageNormalization.cursor(["membershipType": "enterprise",
+    let grokBuild = AiUsageNormalization.grokBuild(["membershipType": "enterprise",
         "individualUsage": ["overall": ["enabled": true, "used": 9458,
                                           "limit": 255000, "remaining": 245542]]])!
     let codexFake = FakeUsageProvider()
-    let cursorFake = FakeUsageProvider()
+    let grokBuildFake = FakeUsageProvider()
     let claudeFake = FakeUsageProvider()
-    let collector = AiUsageCollector(codex: codexFake, cursor: cursorFake, claude: claudeFake)
+    let collector = AiUsageCollector(codex: codexFake, grokBuild: grokBuildFake, claude: claudeFake)
     collector.start()
-    expect(waitUntil { codexFake.pending == 1 && cursorFake.pending == 1 &&
+    expect(waitUntil { codexFake.pending == 1 && grokBuildFake.pending == 1 &&
         claudeFake.pending == 1 })
     codexFake.complete(plus)
-    cursorFake.complete(nil, absent: true)
+    grokBuildFake.complete(nil, absent: true)
     claudeFake.complete(claude)
     expect(waitUntil { collector.snapshot()?.state == .ready &&
         collector.snapshot()?.providers.count == 2 })
     expect(collector.snapshot()?.providers.map(\.provider) == [.codex, .claude])
 
     collector.refresh()
-    expect(waitUntil { codexFake.pending == 1 && cursorFake.pending == 1 &&
+    expect(waitUntil { codexFake.pending == 1 && grokBuildFake.pending == 1 &&
         claudeFake.pending == 1 })
     codexFake.complete(plus)
-    cursorFake.complete(cursor)
+    grokBuildFake.complete(grokBuild)
     claudeFake.complete(claude)
-    expect(waitUntil { collector.snapshot()?.providers.map(\.provider) == [.codex, .cursor, .claude] })
+    expect(waitUntil { collector.snapshot()?.providers.map(\.provider) == [.codex, .grokBuild, .claude] })
     collector.stop()
 }
 
 func collectorShowsElapsedStaleWindowsAsHistorical() {
     let clock = TestClock()
     let codex = FakeUsageProvider()
-    let cursor = FakeUsageProvider()
-    let collector = AiUsageCollector(codex: codex, cursor: cursor, now: { clock.now })
+    let grokBuild = FakeUsageProvider()
+    let collector = AiUsageCollector(codex: codex, grokBuild: grokBuild, now: { clock.now })
     let plus = AiUsageNormalization.codex(["planType": "plus",
         "primary": ["usedPercent": 90, "windowDurationMins": 300, "resetsAt": 10_800]],
         now: clock.now)!
     collector.start()
-    expect(waitUntil { codex.pending == 1 && cursor.pending == 1 })
+    expect(waitUntil { codex.pending == 1 && grokBuild.pending == 1 })
     codex.complete(plus)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     expect(waitUntil { collector.snapshot()?.providers.first?.metrics.first?.remainingPercent == 10 })
     clock.now = Date(timeIntervalSince1970: 10_801)
     let metric = collector.snapshot()?.providers.first?.metrics.first
@@ -1429,12 +1429,12 @@ func collectorShowsElapsedStaleWindowsAsHistorical() {
     expect(metric?.remainingPercent == 10 && metric?.used == 90 &&
            metric?.resetAt == 10_800 && metric?.resetRemainingSeconds == 0)
     collector.refresh()
-    expect(waitUntil { codex.pending == 1 && cursor.pending == 1 })
+    expect(waitUntil { codex.pending == 1 && grokBuild.pending == 1 })
     let fresh = AiUsageNormalization.codex(["planType": "plus",
         "primary": ["usedPercent": 0, "windowDurationMins": 300, "resetsAt": 28_800]],
         now: clock.now)!
     codex.complete(fresh)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     expect(waitUntil { collector.snapshot()?.providers.first?.freshness == .fresh &&
         collector.snapshot()?.providers.first?.metrics.first?.remainingPercent == 100 })
     collector.stop()
@@ -1450,30 +1450,30 @@ private final class ChangeCounter {
 func collectorStampsSamplesAndReportsChanges() {
     let clock = TestClock()
     let codex = FakeUsageProvider()
-    let cursor = FakeUsageProvider()
+    let grokBuild = FakeUsageProvider()
     let claude = FakeUsageProvider()
-    let collector = AiUsageCollector(codex: codex, cursor: cursor, claude: claude,
+    let collector = AiUsageCollector(codex: codex, grokBuild: grokBuild, claude: claude,
                                      now: { clock.now })
     let changes = ChangeCounter()
     collector.onChange = { changes.increment() }
     collector.start()
-    expect(waitUntil { codex.pending == 1 && cursor.pending == 1 && claude.pending == 1 })
+    expect(waitUntil { codex.pending == 1 && grokBuild.pending == 1 && claude.pending == 1 })
     claude.complete(.waiting)
     expect(waitUntil { collector.snapshot()?.waiting == [.claude] })
     let plus = AiUsageNormalization.codex(["planType": "plus",
         "primary": ["usedPercent": 37, "windowDurationMins": 300]])!
     codex.complete(plus)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     expect(waitUntil { collector.snapshot()?.providers.first?.sampledAt == 10_000 })
     expect(changes.value >= 2)
     let before = changes.value
     collector.refresh()
-    expect(waitUntil { codex.pending == 1 && cursor.pending == 1 && claude.pending == 1 })
+    expect(waitUntil { codex.pending == 1 && grokBuild.pending == 1 && claude.pending == 1 })
     clock.now = Date(timeIntervalSince1970: 10_030)
     var cached = plus
     cached.sampledAt = 9_990
     codex.complete(cached)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     claude.complete(nil, absent: true)
     expect(waitUntil { collector.snapshot()?.waiting == [] })
     expect(collector.snapshot()?.providers.first?.sampledAt == 9_990)
@@ -1502,27 +1502,27 @@ func claudeAsksAtMostEveryRefreshInterval() {
 
 func collectorReportsDetectedProvidersWithoutReading() {
     let codex = FakeUsageProvider()
-    let cursor = FakeUsageProvider()
+    let grokBuild = FakeUsageProvider()
     let claude = FakeUsageProvider()
-    let collector = AiUsageCollector(codex: codex, cursor: cursor, claude: claude,
+    let collector = AiUsageCollector(codex: codex, grokBuild: grokBuild, claude: claude,
                                      scheduleRetry: { _, _ in })
     collector.start()
-    expect(waitUntil { codex.pending == 1 && cursor.pending == 1 && claude.pending == 1 })
+    expect(waitUntil { codex.pending == 1 && grokBuild.pending == 1 && claude.pending == 1 })
     codex.complete(nil, absent: true)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     claude.complete(.unavailable)
     expect(waitUntil { collector.snapshot()?.unreadable == [.claude] })
     collector.refresh()
-    expect(waitUntil { codex.pending == 1 && cursor.pending == 1 && claude.pending == 1 })
+    expect(waitUntil { codex.pending == 1 && grokBuild.pending == 1 && claude.pending == 1 })
     codex.complete(nil, absent: true)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     claude.complete(AiUsageNormalization.claude(claudeUsage, subscriptionType: "max")!)
     expect(waitUntil { collector.snapshot()?.providers.map(\.provider) == [.claude] &&
         collector.snapshot()?.unreadable == [] })
     collector.refresh()
-    expect(waitUntil { codex.pending == 1 && cursor.pending == 1 && claude.pending == 1 })
+    expect(waitUntil { codex.pending == 1 && grokBuild.pending == 1 && claude.pending == 1 })
     codex.complete(nil, absent: true)
-    cursor.complete(nil, absent: true)
+    grokBuild.complete(nil, absent: true)
     claude.complete(nil)
     expect(waitUntil { claude.pending == 0 })
     // A failure with a kept sample shows the card, not a notice.
@@ -1532,22 +1532,22 @@ func collectorReportsDetectedProvidersWithoutReading() {
 
 /// A Keychain read held open like an unanswered prompt; it gives up after
 /// three seconds so a regression cannot hang the checks.
-private final class BlockingCursorCredentials: CursorCredentialReading {
+private final class BlockingGrokBuildCredentials: GrokBuildCredentialReading {
     let release = DispatchSemaphore(value: 0)
     private let lock = NSLock()
     private var storedReads = 0
     var reads: Int { lock.lock(); defer { lock.unlock() }; return storedReads }
-    func read() -> CursorCredentialResult {
+    func read() -> GrokBuildCredentialResult {
         lock.lock(); storedReads += 1; lock.unlock()
         _ = release.wait(timeout: .now() + 3)
         return .value(fakeJWT(sub: "auth0|user_123"))
     }
 }
 
-func cursorKeychainPromptDoesNotBlockRefreshes() {
+func grokBuildKeychainPromptDoesNotBlockRefreshes() {
     let http = FakeHTTP()
-    let credentials = BlockingCursorCredentials()
-    let provider = CursorUsageProvider(credentials: credentials, http: http, readTimeout: 0.05)
+    let credentials = BlockingGrokBuildCredentials()
+    let provider = GrokBuildUsageProvider(credentials: credentials, http: http, readTimeout: 0.05)
     let started = Date()
     let first = RefreshResult()
     provider.refresh { first.set($0) }
@@ -1569,18 +1569,18 @@ func cursorKeychainPromptDoesNotBlockRefreshes() {
     expect(credentials.reads == 1)
 }
 
-func collectorKeepsPublishingWhileCursorPromptIsOpen() {
+func collectorKeepsPublishingWhileGrokBuildPromptIsOpen() {
     let codex = FakeUsageProvider()
     let claude = FakeUsageProvider()
-    let credentials = BlockingCursorCredentials()
-    let cursor = CursorUsageProvider(credentials: credentials, http: FakeHTTP(), readTimeout: 0.05)
-    let collector = AiUsageCollector(codex: codex, cursor: cursor, claude: claude)
+    let credentials = BlockingGrokBuildCredentials()
+    let grokBuild = GrokBuildUsageProvider(credentials: credentials, http: FakeHTTP(), readTimeout: 0.05)
+    let collector = AiUsageCollector(codex: codex, grokBuild: grokBuild, claude: claude)
     collector.start()
     expect(waitUntil { codex.pending == 1 && claude.pending == 1 })
     codex.complete(AiUsageNormalization.codex(["planType": "plus",
         "primary": ["usedPercent": 37, "windowDurationMins": 300]])!)
     claude.complete(nil, absent: true)
-    // Codex is published while the Cursor prompt is open.
+    // Codex is published while the Grok Build prompt is open.
 
     expect(waitUntil { collector.snapshot()?.providers.map(\.provider) == [.codex] })
     let stopping = Date()
@@ -1647,8 +1647,8 @@ func codexWithoutAccountIsAbsent() {
 @main enum UsageProvidersCheck {
     static func main() {
         providerPackageBoundary()
-        cursorBuildsVerifiedEnterpriseCookie()
-        cursorOmitsAbsentCredentialAndRejectsMalformedJWT()
+        grokBuildBuildsVerifiedEnterpriseCookie()
+        grokBuildOmitsAbsentCredentialAndRejectsMalformedJWT()
         codexExecutableDiscoveryChecksDirectPathsBeforeLoginShell()
         codexExecutableDiscoveryCachesSuccessAndRetriesNegativeLoginShellResult()
         codexChildReceivesIsolatedLaunchArguments()
@@ -1661,7 +1661,7 @@ func codexWithoutAccountIsAbsent() {
         collectorCoalescesRefreshRequestedDuringAnActiveCycle()
         collectorRetriesProviderFailuresWithBoundedBackoff()
         collectorRetriesCodexProcessExitBetweenNormalRefreshes()
-        cursorUnauthorizedRefreshKeepsPreviousSampleStale()
+        grokBuildUnauthorizedRefreshKeepsPreviousSampleStale()
         claudeBuildsOAuthUsageRequest()
         claudeKeychainReadsThroughSecurityTool()
         claudeOmitsAbsentCredential()
@@ -1693,8 +1693,8 @@ func codexWithoutAccountIsAbsent() {
         claudeAccessRequestAsksAgainAtOnce()
         collectorReportsProvidersThatNeedAccess()
         collectorReportsDetectedProvidersWithoutReading()
-        cursorKeychainPromptDoesNotBlockRefreshes()
-        collectorKeepsPublishingWhileCursorPromptIsOpen()
+        grokBuildKeychainPromptDoesNotBlockRefreshes()
+        collectorKeepsPublishingWhileGrokBuildPromptIsOpen()
         codexTransportReportsClosedInput()
         codexProviderTreatsFailedSendAsFailure()
         codexWithoutAccountIsAbsent()

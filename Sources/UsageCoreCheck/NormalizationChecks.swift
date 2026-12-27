@@ -160,18 +160,19 @@ func normalizationChecks() {
                             "remainingPercent": 1]]
     expect(AiUsageNormalization.codex(overflowingBusiness) == nil,
            "rounded Business credits cannot overflow UInt32")
-    let cursor: [String: Any] = ["membershipType": "enterprise",
+    let grokBuildResponse: [String: Any] = ["membershipType": "enterprise",
         "billingCycleEnd": "2026-10-01T00:00:00Z",
         "individualUsage": ["overall": ["enabled": true, "used": 9458,
                                           "limit": 255000, "remaining": 245542]]]
-    let cursorSample = AiUsageNormalization.cursor(cursor, now: displayNow)
-    expect(cursorSample?.metrics.first?.unit == .cents &&
-           cursorSample?.metrics.first?.remainingPercent == 96,
-           "Cursor individual cents normalized")
-    var fractionalCursor = cursor
-    fractionalCursor["billingCycleEnd"] = "2026-10-01T00:00:00.000Z"
-    expect(AiUsageNormalization.cursor(fractionalCursor, now: displayNow)?
-        .metrics.first?.resetAt != 0, "Cursor fractional reset timestamp")
+    let grokBuildSample = AiUsageNormalization.grokBuild(grokBuildResponse, now: displayNow)
+    expect(grokBuildSample?.metrics.first?.unit == .cents &&
+           grokBuildSample?.metrics.first?.remainingPercent == 96,
+           "Grok Build individual cents normalized")
+    var fractionalGrokBuild = grokBuildResponse
+    fractionalGrokBuild["billingCycleEnd"] = "2026-10-01T00:00:00.000Z"
+    expect(grokBuildSample?.provider == .grokBuild, "Grok Build sample provider")
+    expect(AiUsageNormalization.grokBuild(fractionalGrokBuild, now: displayNow)?
+        .metrics.first?.resetAt == 1_790_812_800, "Grok Build fractional reset timestamp")
 
     let claude: [String: Any] = [
         "five_hour": ["utilization": 99.0, "resets_at": "1970-01-01T03:00:00.284624+00:00"],
@@ -224,9 +225,9 @@ func normalizationChecks() {
     expect(reset.metrics.last?.remainingPercent == elapsed.metrics.last?.remainingPercent &&
            reset.metrics.last?.resetRemainingSeconds == 86_400 - 20_000,
            "pending window keeps usage and recounts its reset")
-    let agedCursor = cursorSample!.aged(now: Date(timeIntervalSince1970: 4_000_000_000))
-    expect(agedCursor.metrics.first?.remainingPercent == 96 &&
-           agedCursor.metrics.first?.resetRemainingSeconds == 0,
+    let agedGrokBuild = grokBuildSample!.aged(now: Date(timeIntervalSince1970: 4_000_000_000))
+    expect(agedGrokBuild.metrics.first?.remainingPercent == 96 &&
+           agedGrokBuild.metrics.first?.resetRemainingSeconds == 0,
            "spend metrics are not rolling windows")
     let agedResets = resetSample!.aged(now: Date(timeIntervalSince1970: 30_000))
     expect(agedResets.resetCredits?.credits.first?.expiresRemainingSeconds == 60_000,

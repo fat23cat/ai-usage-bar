@@ -214,7 +214,7 @@ public enum AiUsageNormalization {
         return AiUsageProviderSnapshot(provider: .claude, plan: plan, metrics: metrics)
     }
 
-    public static func cursor(_ response: [String: Any], now: Date = Date())
+    public static func grokBuild(_ response: [String: Any], now: Date = Date())
         -> AiUsageProviderSnapshot? {
         guard let individual = dictionary(response["individualUsage"]),
               let overall = dictionary(individual["overall"]),
@@ -228,7 +228,7 @@ public enum AiUsageNormalization {
         let metric = AiUsageMetric(kind: .money, unit: .cents, used: used, limit: limit,
                                    remaining: remaining, remainingPercent: left,
                                    resetAt: resetAt, resetRemainingSeconds: remainingSeconds)
-        return AiUsageProviderSnapshot(provider: .cursor,
+        return AiUsageProviderSnapshot(provider: .grokBuild,
                                        plan: plan(response["membershipType"] as? String),
                                        metrics: [metric])
     }

@@ -15,7 +15,7 @@ public struct UsageSettings: Equatable, Codable {
     public var hiddenInMenuBar: Set<AiProviderId>
     public var notificationsEnabled: Bool
 
-    public static let defaultOrder: [AiProviderId] = [.codex, .claude, .cursor]
+    public static let defaultOrder: [AiProviderId] = [.codex, .claude, .grokBuild]
 
     public init(displayMode: UsageDisplayMode = .left,
                 providerOrder: [AiProviderId] = UsageSettings.defaultOrder,
