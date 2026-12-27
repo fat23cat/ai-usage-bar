@@ -17,7 +17,9 @@ Build (no app icon to read yet), a plain drawn mark is used. A number turns red 
 Click the title to open a standard macOS menu, like Cardputer Companion's:
 a block per provider with each limit as a bar, the time to its reset, Codex
 Plus reset credits, Grok Build spend and when the sample was read, then Refresh
-(⌘R), Launch at Login, Settings… (⌘,) and Quit (⌘Q).
+(⌘R), Launch at Login, Settings… (⌘,) and Quit (⌘Q). The menu opens just
+below the menu bar: macOS 27 drops a status item's own menu about 28 pt lower,
+so the app pops it up itself (`StatusMenuPlacement`).
 
 ## Install
 
